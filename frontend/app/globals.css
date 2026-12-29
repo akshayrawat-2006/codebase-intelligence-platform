@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+  themes: night --default, winter;
+}
+
+body {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.bg-grid {
+  background-image: radial-gradient(
+    color-mix(in oklab, currentColor 12%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 24px 24px;
+}
+
+.cip-gradient-text {
+  background: linear-gradient(90deg, #c084fc 0%, #60a5fa 50%, #38bdf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-theme="winter"] .cip-gradient-text {
+  background: linear-gradient(90deg, #7e22ce 0%, #2563eb 50%, #0284c7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.cip-hero-glow {
+  background:
+    radial-gradient(600px circle at 20% 15%, rgba(168, 85, 247, 0.14), transparent 60%),
+    radial-gradient(500px circle at 80% 25%, rgba(56, 189, 248, 0.12), transparent 60%);
+}
