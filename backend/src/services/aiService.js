@@ -1,5 +1,24 @@
 function getAiServiceUrl() {
-  return process.env.AI_SERVICE_URL || "http://localhost:8000";
+  const url = process.env.AI_SERVICE_URL || "http://localhost:8000";
+  return url.replace(/\/+$/, "");
+}
+
+async function parseResponse(response, fallbackMessage) {
+  const text = await response.text();
+  let data = null;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(
+      `AI service (${response.url}) returned HTTP ${response.status} instead of JSON`
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(data.detail || fallbackMessage);
+  }
+  return data;
 }
 
 export async function ingestRepository(repositoryId, { localPath = null, url = null } = {}) {
@@ -13,11 +32,7 @@ export async function ingestRepository(repositoryId, { localPath = null, url = n
     }),
   });
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.detail || "AI service failed to ingest repository");
-  }
-  return data;
+  return parseResponse(response, "AI service failed to ingest repository");
 }
 
 export async function askRepository(repositoryId, question, topK = 5) {
@@ -31,9 +46,5 @@ export async function askRepository(repositoryId, question, topK = 5) {
     }),
   });
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.detail || "AI service failed to answer question");
-  }
-  return data;
+  return parseResponse(response, "AI service failed to answer question");
 }
