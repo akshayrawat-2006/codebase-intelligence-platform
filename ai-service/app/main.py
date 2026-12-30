@@ -31,26 +31,35 @@ def download_github_repo(url: str, dest_dir: str) -> str:
         raise ValueError("Invalid GitHub repository URL")
 
     owner, repo = match.group(1), match.group(2)
-    zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
     zip_path = Path(dest_dir) / "repo.zip"
 
-    headers = {
-        "User-Agent": "CIP-AI-Service",
-        "Accept": "application/vnd.github+json",
-    }
     github_token = os.getenv("GITHUB_TOKEN", "").strip()
     if github_token:
-        headers["Authorization"] = f"Bearer {github_token}"
+        # Authenticated API supports private repos + high rate limit
+        zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
+        headers = {
+            "User-Agent": "CIP-AI-Service",
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {github_token}",
+        }
+    else:
+        # Direct archive URL avoids api.github.com's 60 req/hr shared-IP rate limit on Render
+        zip_url = f"https://github.com/{owner}/{repo}/archive/HEAD.zip"
+        headers = {"User-Agent": "CIP-AI-Service"}
 
     req = urllib.request.Request(zip_url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
             out.write(resp.read())
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403, 404):
+        if exc.code == 404 or exc.code == 401:
             raise ValueError(
                 f"GitHub repository '{owner}/{repo}' not found or is private. "
-                "Make the repository public or configure GITHUB_TOKEN."
+                "Check the URL spelling, make the repository public, or configure GITHUB_TOKEN."
+            )
+        if exc.code == 403:
+            raise ValueError(
+                "GitHub rate limit exceeded (HTTP 403). Configure GITHUB_TOKEN or try again shortly."
             )
         raise
 
