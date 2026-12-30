@@ -2,13 +2,14 @@ function getAiServiceUrl() {
   return process.env.AI_SERVICE_URL || "http://localhost:8000";
 }
 
-export async function ingestRepository(repositoryId, localPath) {
+export async function ingestRepository(repositoryId, { localPath = null, url = null } = {}) {
   const response = await fetch(`${getAiServiceUrl()}/ingest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       repository_id: repositoryId,
       local_path: localPath,
+      url,
     }),
   });
 

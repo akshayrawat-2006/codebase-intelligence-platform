@@ -1,7 +1,9 @@
 import { Router } from "express";
 import prisma from "../lib/prisma.js";
+import { isRedisEnabled } from "../lib/redis.js";
 import { requireAuth } from "../middleware/auth.js";
 import { enqueueRepoIndexing } from "../queues/repoQueue.js";
+import { processRepository } from "../workers/repoWorker.js";
 import {
   extractRepoName,
   isValidGithubUrl,
@@ -81,15 +83,31 @@ router.post("/", async (req, res) => {
   });
 
   try {
-    const job = await enqueueRepoIndexing({
-      repositoryId: repository.id,
-      localPath,
-      url,
+    if (isRedisEnabled()) {
+      const job = await enqueueRepoIndexing({
+        repositoryId: repository.id,
+        localPath,
+        url,
+      });
+
+      return res.status(202).json({
+        message: "Repository queued for indexing",
+        jobId: job?.id,
+        repository,
+      });
+    }
+
+    // Fallback when Redis is not configured (e.g. free single-service hosting)
+    setImmediate(() => {
+      processRepository({
+        repositoryId: repository.id,
+        localPath,
+        url,
+      }).catch(() => {});
     });
 
-    res.status(202).json({
-      message: "Repository queued for indexing",
-      jobId: job.id,
+    return res.status(202).json({
+      message: "Repository indexing started",
       repository,
     });
   } catch (err) {

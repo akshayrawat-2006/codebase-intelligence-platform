@@ -1,14 +1,25 @@
 import { Queue } from "bullmq";
-import { getRedisConnection } from "../lib/redis.js";
+import { getRedisConnection, isRedisEnabled } from "../lib/redis.js";
 
 export const REPO_QUEUE_NAME = "repo-indexing";
 
-export const repoQueue = new Queue(REPO_QUEUE_NAME, {
-  connection: getRedisConnection(),
-});
+let repoQueue = null;
+
+function getRepoQueue() {
+  if (!repoQueue) {
+    repoQueue = new Queue(REPO_QUEUE_NAME, {
+      connection: getRedisConnection(),
+    });
+  }
+  return repoQueue;
+}
 
 export async function enqueueRepoIndexing({ repositoryId, localPath, url }) {
-  return repoQueue.add(
+  if (!isRedisEnabled()) {
+    return null;
+  }
+
+  return getRepoQueue().add(
     "index-repository",
     { repositoryId, localPath, url },
     {

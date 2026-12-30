@@ -4,6 +4,8 @@ import dotenv from "dotenv";
 import express from "express";
 import cors from "cors";
 import prisma from "./lib/prisma.js";
+import { isRedisEnabled } from "./lib/redis.js";
+import { startRepoWorker } from "./workers/repoWorker.js";
 import authRoutes from "./routes/auth.js";
 import repositoryRoutes from "./routes/repositories.js";
 import conversationRoutes from "./routes/conversations.js";
@@ -12,7 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 
 const app = express();
-const PORT = process.env.BACKEND_PORT || 4000;
+const PORT = process.env.PORT || process.env.BACKEND_PORT || 4000;
 
 app.use(
   cors({
@@ -51,6 +53,10 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err.message || "Internal server error" });
 });
 
-app.listen(PORT, () => {
-  console.log(`Backend server running on http://localhost:${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Backend server running on port ${PORT}`);
 });
+
+if ((process.env.RENDER === "true" || process.env.RUN_WORKER === "true") && isRedisEnabled()) {
+  startRepoWorker();
+}
