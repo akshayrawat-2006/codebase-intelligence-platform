@@ -1,9 +1,10 @@
+
 from pydantic import BaseModel, Field
 
 
 class IngestRequest(BaseModel):
     repository_id: str
-    local_path: str
+    url: str
 
 
 class IngestResponse(BaseModel):
