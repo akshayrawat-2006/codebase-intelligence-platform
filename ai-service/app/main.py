@@ -6,7 +6,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
-
+import os
 from fastapi import FastAPI, HTTPException
 
 from app.db import get_connection
@@ -22,6 +22,7 @@ from app.schemas import (
 )
 
 app = FastAPI(title="CIP AI Service")
+
 
 
 def download_github_repo(url: str, destination: Path) -> Path:
@@ -44,23 +45,37 @@ def download_github_repo(url: str, destination: Path) -> Path:
     ):
         raise ValueError("Invalid GitHub owner or repository name")
 
+    token = os.getenv("GITHUB_TOKEN")
+
+    if not token:
+        raise ValueError("GITHUB_TOKEN is missing")
+
     api_url = f"https://api.github.com/repos/{owner}/{repo}"
+
     api_request = urllib.request.Request(
         api_url,
-        headers={"User-Agent": "CIP-AI-Service"},
+        headers={
+            "User-Agent": "CIP-AI-Service",
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+        },
     )
 
     with urllib.request.urlopen(api_request, timeout=30) as response:
         metadata = json.loads(response.read().decode("utf-8"))
 
     branch = metadata["default_branch"]
+
     archive_url = (
         f"https://codeload.github.com/{owner}/{repo}/zip/refs/heads/{branch}"
     )
 
     archive_request = urllib.request.Request(
         archive_url,
-        headers={"User-Agent": "CIP-AI-Service"},
+        headers={
+            "User-Agent": "CIP-AI-Service",
+            "Authorization": f"Bearer {token}",
+        },
     )
 
     archive_path = destination / "repository.zip"
@@ -73,6 +88,7 @@ def download_github_repo(url: str, destination: Path) -> Path:
 
         for member in archive.infolist():
             target = (destination / member.filename).resolve()
+
             if not target.is_relative_to(root):
                 raise ValueError("Unsafe path found in GitHub archive")
 
