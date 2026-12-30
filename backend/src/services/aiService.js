@@ -16,7 +16,13 @@ async function parseResponse(response, fallbackMessage) {
   }
 
   if (!response.ok) {
-    throw new Error(data.detail || fallbackMessage);
+    const detail =
+      typeof data.detail === "string"
+        ? data.detail
+        : data.detail
+        ? JSON.stringify(data.detail)
+        : fallbackMessage;
+    throw new Error(detail);
   }
   return data;
 }
