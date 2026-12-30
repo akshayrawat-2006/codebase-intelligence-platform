@@ -1,4 +1,10 @@
-
+import os
+from pathlib import Path
+import re
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
 from fastapi import FastAPI, HTTPException
 
 from app.db import get_connection
@@ -12,6 +18,48 @@ from app.schemas import (
 )
 
 app = FastAPI(title="CIP AI Service")
+
+GITHUB_URL_RE = re.compile(
+    r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$"
+)
+
+
+def download_github_repo(url: str, dest_dir: str) -> str:
+    """Download and extract a GitHub repo ZIP into dest_dir."""
+    match = GITHUB_URL_RE.match(url.strip())
+    if not match:
+        raise ValueError("Invalid GitHub repository URL")
+
+    owner, repo = match.group(1), match.group(2)
+    zip_url = f"https://api.github.com/repos/{owner}/{repo}/zipball"
+    zip_path = Path(dest_dir) / "repo.zip"
+
+    headers = {
+        "User-Agent": "CIP-AI-Service",
+        "Accept": "application/vnd.github+json",
+    }
+    github_token = os.getenv("GITHUB_TOKEN", "").strip()
+    if github_token:
+        headers["Authorization"] = f"Bearer {github_token}"
+
+    req = urllib.request.Request(zip_url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp, open(zip_path, "wb") as out:
+            out.write(resp.read())
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 404):
+            raise ValueError(
+                f"GitHub repository '{owner}/{repo}' not found or is private. "
+                "Make the repository public or configure GITHUB_TOKEN."
+            )
+        raise
+
+    extract_dir = Path(dest_dir) / "extracted"
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(extract_dir)
+
+    subdirs = [p for p in extract_dir.iterdir() if p.is_dir()]
+    return str(subdirs[0]) if len(subdirs) == 1 else str(extract_dir)
 
 
 # 1. Check whether service and database are working
@@ -31,11 +79,14 @@ def health():
 @app.post("/ingest", response_model=IngestResponse)
 def ingest(request: IngestRequest):
     try:
-        # Read files and split them into chunks
-        chunks = load_and_split_repo(
-            request.repository_id,
-            request.local_path
-        )
+        if request.local_path and Path(request.local_path).is_dir():
+            chunks = load_and_split_repo(request.repository_id, request.local_path)
+        elif request.url:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                repo_dir = download_github_repo(request.url, tmp_dir)
+                chunks = load_and_split_repo(request.repository_id, repo_dir)
+        else:
+            raise ValueError("Either a valid local_path or GitHub url is required")
 
         # Convert chunks into embeddings
         vectors = embed_documents([chunk.page_content for chunk in chunks])
@@ -53,6 +104,8 @@ def ingest(request: IngestRequest):
             chunks_created=total_chunks
         )
 
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

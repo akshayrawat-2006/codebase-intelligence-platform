@@ -3,7 +3,8 @@ from pydantic import BaseModel, Field
 
 class IngestRequest(BaseModel):
     repository_id: str
-    local_path: str
+    local_path: str | None = None
+    url: str | None = None
 
 
 class IngestResponse(BaseModel):
