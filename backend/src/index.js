@@ -10,10 +10,9 @@ import conversationRoutes from "./routes/conversations.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
-await import("./workers/repoWorker.js");
 
 const app = express();
-const PORT = process.env.PORT || process.env.BACKEND_PORT || 4000;
+const PORT = process.env.BACKEND_PORT || 4000;
 
 app.use(
   cors({
@@ -52,6 +51,6 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err.message || "Internal server error" });
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Backend server running on port ${PORT}`);
+app.listen(PORT, () => {
+  console.log(`Backend server running on http://localhost:${PORT}`);
 });
