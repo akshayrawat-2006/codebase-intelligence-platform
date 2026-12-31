@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,6 +15,50 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { apiFetch } from "@/lib/api";
+
+const SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".next",
+  "dist",
+  "build",
+]);
+
+const SKIP_FILES = new Set([
+  "package-lock.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "poetry.lock",
+  "Cargo.lock",
+]);
+
+const CODE_EXTENSIONS = new Set([
+  ".js", ".jsx", ".mjs", ".cjs",
+  ".ts", ".tsx",
+  ".py", ".sql", ".prisma",
+  ".json", ".md", ".yml", ".yaml",
+  ".css", ".html", ".sh",
+]);
+
+function isSupportedCodeFile(relPath, size) {
+  if (!relPath || size === 0 || size > 200_000) return false;
+  const parts = relPath.split("/");
+  if (parts.some((p) => SKIP_DIRS.has(p))) return false;
+  const fileName = parts[parts.length - 1];
+  if (
+    SKIP_FILES.has(fileName) ||
+    fileName.endsWith(".min.js") ||
+    fileName.endsWith(".min.css")
+  ) {
+    return false;
+  }
+  const dot = fileName.lastIndexOf(".");
+  if (dot === -1) return false;
+  return CODE_EXTENSIONS.has(fileName.slice(dot).toLowerCase());
+}
 
 const STATUS_BADGE = {
   READY: "badge-success",
@@ -32,10 +76,11 @@ export default function DashboardPage() {
   const [sourceType, setSourceType] = useState("github");
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
-  const [localPath, setLocalPath] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const folderInputRef = useRef(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -96,15 +141,50 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, [user, hasActiveJobs]);
 
+  async function handleFolderSelect(e) {
+    setError("");
+    const fileList = Array.from(e.target.files || []);
+    const valid = [];
+    let rootFolder = "";
+
+    for (const file of fileList) {
+      const rel = file.webkitRelativePath || file.name;
+      if (!rootFolder && rel.includes("/")) {
+        rootFolder = rel.split("/")[0];
+      }
+      if (!isSupportedCodeFile(rel, file.size)) continue;
+      const content = await file.text();
+      // Strip top folder prefix when possible so file paths look clean
+      const cleanPath = rel.includes("/")
+        ? rel.split("/").slice(1).join("/")
+        : rel;
+      valid.push({ path: cleanPath, content });
+    }
+
+    setSelectedFiles(valid);
+    if (!name.trim() && rootFolder) {
+      setName(rootFolder);
+    }
+    if (valid.length === 0 && fileList.length > 0) {
+      setError("No supported code files found in that folder.");
+    }
+  }
+
   async function handleAddRepository(e) {
     e.preventDefault();
     setError("");
+
+    if (sourceType === "local" && selectedFiles.length === 0) {
+      setError("Please choose a folder with code files first.");
+      return;
+    }
+
     setSubmitting(true);
 
     const payload =
       sourceType === "github"
         ? { name: name.trim(), url: url.trim() }
-        : { name: name.trim(), localPath: localPath.trim() };
+        : { name: name.trim(), files: selectedFiles };
 
     try {
       await apiFetch("/api/repositories", {
@@ -113,7 +193,10 @@ export default function DashboardPage() {
       });
       setName("");
       setUrl("");
-      setLocalPath("");
+      setSelectedFiles([]);
+      if (folderInputRef.current) {
+        folderInputRef.current.value = "";
+      }
       showToast("Repository queued for indexing!");
       await fetchRepositories();
     } catch (err) {
@@ -248,33 +331,38 @@ export default function DashboardPage() {
                   ) : (
                     <label className="form-control w-full">
                       <span className="label-text mb-1 text-xs">
-                        Local Folder Path
+                        Choose Folder From Your PC
                       </span>
                       <input
-                        type="text"
-                        required
-                        value={localPath}
-                        onChange={(e) => setLocalPath(e.target.value)}
-                        placeholder="/Users/akshayrawat/Desktop/CIP/backend/src"
-                        className="input input-bordered w-full bg-base-100 font-mono text-xs"
+                        ref={(el) => {
+                          folderInputRef.current = el;
+                          if (el) el.webkitdirectory = true;
+                        }}
+                        type="file"
+                        multiple
+                        onChange={handleFolderSelect}
+                        className="file-input file-input-bordered file-input-sm w-full bg-base-100 text-xs"
                       />
+                      {selectedFiles.length > 0 && (
+                        <span className="mt-1.5 text-[11px] text-success">
+                          {selectedFiles.length} code files ready to index
+                        </span>
+                      )}
                     </label>
                   )}
 
                   <label className="form-control w-full">
                     <span className="label-text mb-1 text-xs">
-                      Repository Name{" "}
-                      {sourceType === "github" ? "(optional)" : ""}
+                      Repository Name (optional)
                     </span>
                     <input
                       type="text"
-                      required={sourceType === "local"}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder={
                         sourceType === "github"
                           ? "Auto-detected from URL if empty"
-                          : "e.g. CIP Backend"
+                          : "Auto-detected from folder name"
                       }
                       className="input input-bordered w-full bg-base-100 text-sm"
                     />

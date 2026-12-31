@@ -33,6 +33,42 @@ CODE_EXTENSIONS = {
 MAX_FILE_BYTES = 200_000
 
 
+def _split_document(
+    repository_id: str,
+    rel_path: str,
+    full_text: str,
+    file_size: int,
+    splitter: RecursiveCharacterTextSplitter,
+) -> list[Document]:
+    """Split a single source file into line-tracked LangChain Document chunks."""
+    ext = Path(rel_path).suffix.lstrip(".") or None
+    doc = Document(page_content=full_text, metadata={"source": rel_path})
+    chunks = splitter.split_documents([doc])
+
+    for chunk in chunks:
+        start_idx = chunk.metadata.get("start_index", 0)
+        start_line = full_text[:start_idx].count("\n") + 1
+        end_line = start_line + chunk.page_content.count("\n")
+        chunk.metadata.update({
+            "repository_id": repository_id,
+            "file_path": rel_path,
+            "language": ext,
+            "file_size": file_size,
+            "start_line": start_line,
+            "end_line": end_line,
+        })
+
+    return chunks
+
+
+def _is_supported_path(path: Path) -> bool:
+    if any(part in SKIP_DIRS for part in path.parts):
+        return False
+    if path.name in SKIP_FILES or path.name.endswith((".min.js", ".min.css")):
+        return False
+    return path.suffix.lower() in CODE_EXTENSIONS
+
+
 def load_and_split_repo(repository_id: str, local_path: str) -> list[Document]:
     """Load source files with LangChain TextLoader and split into line-tracked chunks."""
     root = Path(local_path).resolve()
@@ -48,13 +84,7 @@ def load_and_split_repo(repository_id: str, local_path: str) -> list[Document]:
     all_chunks: list[Document] = []
 
     for path in sorted(root.rglob("*")):
-        if any(part in SKIP_DIRS for part in path.parts):
-            continue
-        if not path.is_file() or path.name in SKIP_FILES:
-            continue
-        if path.name.endswith((".min.js", ".min.css")):
-            continue
-        if path.suffix.lower() not in CODE_EXTENSIONS:
+        if not path.is_file() or not _is_supported_path(path):
             continue
 
         file_size = path.stat().st_size
@@ -67,22 +97,42 @@ def load_and_split_repo(repository_id: str, local_path: str) -> list[Document]:
             continue
 
         rel_path = str(path.relative_to(root))
-        full_text = docs[0].page_content
-        chunks = splitter.split_documents(docs)
+        all_chunks.extend(
+            _split_document(
+                repository_id,
+                rel_path,
+                docs[0].page_content,
+                file_size,
+                splitter,
+            )
+        )
 
-        for chunk in chunks:
-            start_idx = chunk.metadata.get("start_index", 0)
-            start_line = full_text[:start_idx].count("\n") + 1
-            end_line = start_line + chunk.page_content.count("\n")
+    return all_chunks
 
-            chunk.metadata.update({
-                "repository_id": repository_id,
-                "file_path": rel_path,
-                "language": path.suffix.lstrip(".") or None,
-                "file_size": file_size,
-                "start_line": start_line,
-                "end_line": end_line,
-            })
-            all_chunks.append(chunk)
+
+def split_uploaded_files(repository_id: str, uploaded_files: list) -> list[Document]:
+    """Split files uploaded directly from the browser into line-tracked chunks."""
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=1000,
+        chunk_overlap=200,
+        add_start_index=True,
+    )
+
+    all_chunks: list[Document] = []
+
+    for item in uploaded_files:
+        rel_path = item.path.lstrip("/")
+        path = Path(rel_path)
+        if not rel_path or not _is_supported_path(path):
+            continue
+
+        content = item.content
+        file_size = len(content.encode("utf-8"))
+        if file_size == 0 or file_size > MAX_FILE_BYTES:
+            continue
+
+        all_chunks.extend(
+            _split_document(repository_id, rel_path, content, file_size, splitter)
+        )
 
     return all_chunks

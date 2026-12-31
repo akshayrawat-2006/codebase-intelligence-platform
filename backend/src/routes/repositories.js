@@ -50,12 +50,14 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
   const url = req.body?.url?.trim() || null;
   const localPath = req.body?.localPath?.trim() || null;
+  const files = Array.isArray(req.body?.files) ? req.body.files : null;
   let name = req.body?.name?.trim() || "";
 
-  if (!url && !localPath) {
+  const hasUploadedFiles = files && files.length > 0;
+  if (!url && !localPath && !hasUploadedFiles) {
     return res
       .status(400)
-      .json({ error: "Either a GitHub url or localPath is required" });
+      .json({ error: "Please provide a GitHub URL or choose a local folder" });
   }
 
   if (url && !isValidGithubUrl(url)) {
@@ -67,15 +69,22 @@ router.post("/", async (req, res) => {
   if (!name && url) {
     name = extractRepoName(url);
   }
+  if (!name && hasUploadedFiles) {
+    name = files[0].path?.split("/")[0] || "Uploaded Folder";
+  }
 
   if (!name) {
     return res.status(400).json({ error: "Repository name is required" });
   }
 
+  const storedPath = hasUploadedFiles
+    ? `Uploaded folder (${files.length} files)`
+    : localPath;
+
   const repository = await prisma.repository.create({
     data: {
       name,
-      localPath,
+      localPath: storedPath,
       url,
       status: "PENDING",
       userId: req.user.id,
@@ -88,6 +97,7 @@ router.post("/", async (req, res) => {
         repositoryId: repository.id,
         localPath,
         url,
+        files,
       });
 
       return res.status(202).json({
@@ -103,6 +113,7 @@ router.post("/", async (req, res) => {
         repositoryId: repository.id,
         localPath,
         url,
+        files,
       }).catch(() => {});
     });
 

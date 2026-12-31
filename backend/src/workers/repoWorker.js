@@ -5,14 +5,18 @@ import { getRedisConnection } from "../lib/redis.js";
 import { REPO_QUEUE_NAME } from "../queues/repoQueue.js";
 import { ingestRepository } from "../services/aiService.js";
 
-export async function processRepository({ repositoryId, localPath, url }) {
+export async function processRepository({ repositoryId, localPath, url, files }) {
   await prisma.repository.update({
     where: { id: repositoryId },
     data: { status: "INDEXING", errorMessage: null },
   });
 
   try {
-    const result = await ingestRepository(repositoryId, { localPath, url });
+    const result = await ingestRepository(repositoryId, {
+      localPath,
+      url,
+      files,
+    });
 
     await prisma.repository.update({
       where: { id: repositoryId },

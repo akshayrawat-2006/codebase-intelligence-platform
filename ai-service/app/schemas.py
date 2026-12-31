@@ -1,10 +1,16 @@
 from pydantic import BaseModel, Field
 
 
+class UploadedFile(BaseModel):
+    path: str
+    content: str
+
+
 class IngestRequest(BaseModel):
     repository_id: str
     local_path: str | None = None
     url: str | None = None
+    files: list[UploadedFile] | None = None
 
 
 class IngestResponse(BaseModel):

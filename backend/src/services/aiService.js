@@ -3,6 +3,28 @@ function getAiServiceUrl() {
   return url.replace(/\/+$/, "");
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithRetry(url, options, maxAttempts = 10) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await fetch(url, options);
+      const isColdStart = [502, 503, 504].includes(response.status);
+      if (!isColdStart || attempt === maxAttempts) {
+        return response;
+      }
+    } catch (err) {
+      if (attempt === maxAttempts) {
+        throw err;
+      }
+    }
+    // Wait briefly while Render's free AI service finishes waking up
+    await sleep(6000);
+  }
+}
+
 async function parseResponse(response, fallbackMessage) {
   const text = await response.text();
   let data = null;
@@ -27,14 +49,18 @@ async function parseResponse(response, fallbackMessage) {
   return data;
 }
 
-export async function ingestRepository(repositoryId, { localPath = null, url = null } = {}) {
-  const response = await fetch(`${getAiServiceUrl()}/ingest`, {
+export async function ingestRepository(
+  repositoryId,
+  { localPath = null, url = null, files = null } = {}
+) {
+  const response = await fetchWithRetry(`${getAiServiceUrl()}/ingest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       repository_id: repositoryId,
       local_path: localPath,
       url,
+      files,
     }),
   });
 
@@ -42,7 +68,7 @@ export async function ingestRepository(repositoryId, { localPath = null, url = n
 }
 
 export async function askRepository(repositoryId, question, topK = 5) {
-  const response = await fetch(`${getAiServiceUrl()}/ask`, {
+  const response = await fetchWithRetry(`${getAiServiceUrl()}/ask`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

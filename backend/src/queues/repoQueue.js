@@ -14,14 +14,14 @@ function getRepoQueue() {
   return repoQueue;
 }
 
-export async function enqueueRepoIndexing({ repositoryId, localPath, url }) {
+export async function enqueueRepoIndexing({ repositoryId, localPath, url, files }) {
   if (!isRedisEnabled()) {
     return null;
   }
 
   return getRepoQueue().add(
     "index-repository",
-    { repositoryId, localPath, url },
+    { repositoryId, localPath, url, files },
     {
       removeOnComplete: 50,
       removeOnFail: 50,

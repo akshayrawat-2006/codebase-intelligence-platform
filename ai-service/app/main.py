@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 
 from app.db import get_connection
 from app.embeddings.gemini import embed_documents, embed_query
-from app.rag.chunker import load_and_split_repo
+from app.rag.chunker import load_and_split_repo, split_uploaded_files
 from app.rag.store import save_chunks, similarity_search
 from app.rag.qa import generate_answer
 from app.schemas import (
@@ -88,14 +88,16 @@ def health():
 @app.post("/ingest", response_model=IngestResponse)
 def ingest(request: IngestRequest):
     try:
-        if request.local_path and Path(request.local_path).is_dir():
+        if request.files:
+            chunks = split_uploaded_files(request.repository_id, request.files)
+        elif request.local_path and Path(request.local_path).is_dir():
             chunks = load_and_split_repo(request.repository_id, request.local_path)
         elif request.url:
             with tempfile.TemporaryDirectory() as tmp_dir:
                 repo_dir = download_github_repo(request.url, tmp_dir)
                 chunks = load_and_split_repo(request.repository_id, repo_dir)
         else:
-            raise ValueError("Either a valid local_path or GitHub url is required")
+            raise ValueError("Provide uploaded files, a GitHub url, or a valid local_path")
 
         # Convert chunks into embeddings
         vectors = embed_documents([chunk.page_content for chunk in chunks])
